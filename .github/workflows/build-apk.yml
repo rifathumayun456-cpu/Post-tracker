@@ -1,0 +1,67 @@
+name: Build Post Tracker APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'app/**'
+      - 'signing/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'Post-Tracker-source.zip'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Extract source ZIP (if the project was uploaded as a ZIP)
+        run: |
+          if [ -f Post-Tracker-source.zip ]; then
+            unzip -o Post-Tracker-source.zip -x '.github/*'
+          fi
+          test -f settings.gradle.kts
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Test and build APK
+        run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Package APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          mkdir -p output
+          cp "$APK" output/Post-Tracker.apk
+          printf '%s\n' \
+            'Post Tracker - install' \
+            '1. Copy Post-Tracker.apk to your Android phone (Android 8.0 or newer).' \
+            '2. Open it. If asked, allow installing apps from this source.' \
+            '3. Tap Install.' \
+            'To update, install the new APK over the old one. Do not uninstall: that erases your data.' \
+            > output/INSTALL.txt
+
+      # GitHub zips these two files itself, so the download is one ZIP with the APK inside.
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Post-Tracker-APK
+          path: output/
+          if-no-files-found: error
