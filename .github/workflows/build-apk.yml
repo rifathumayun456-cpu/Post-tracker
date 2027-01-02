@@ -8,7 +8,7 @@ on:
       - 'signing/**'
       - '*.gradle.kts'
       - 'gradle.properties'
-      - 'Post-Tracker-source.zip'
+      - '*.zip'
       - '.github/workflows/build-apk.yml'
 
 jobs:
@@ -18,12 +18,22 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Extract source ZIP (if the project was uploaded as a ZIP)
+      - name: Find and extract the project
         run: |
-          if [ -f Post-Tracker-source.zip ]; then
-            unzip -o Post-Tracker-source.zip -x '.github/*'
-          fi
-          test -f settings.gradle.kts
+          echo "Files in the repository:"; ls -la
+          mkdir -p /tmp/src
+          found=0
+          for z in *.zip; do
+            [ -f "$z" ] || continue
+            if unzip -Z1 "$z" | grep -qE '(^|/)settings\.gradle(\.kts)?$'; then
+              echo "Using $z"; unzip -oq "$z" -d /tmp/src; found=$((found+1))
+            fi
+          done
+          if [ "$found" -gt 1 ]; then echo "::error::More than one source ZIP. Keep only the newest one."; exit 1; fi
+          if [ "$found" -eq 0 ]; then cp -r . /tmp/src; fi
+          S=$(find /tmp/src -name 'settings.gradle*' | head -1)
+          if [ -z "$S" ]; then echo "::error::No project found. Upload Post-Tracker-source.zip to the main page of the repository."; exit 1; fi
+          echo "PROJECT=$(dirname "$S")" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -42,11 +52,11 @@ jobs:
           gradle-version: 8.11.1
 
       - name: Test and build APK
-        run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+        run: gradle -p "$PROJECT" :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
 
       - name: Package APK
         run: |
-          APK=app/build/outputs/apk/release/app-release.apk
+          APK="$PROJECT/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
           mkdir -p output
           cp "$APK" output/Post-Tracker.apk
